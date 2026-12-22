@@ -1,26 +1,39 @@
 # express-poppy
 
+Express 4 and 5 middleware for [Personal Agent Protocol (Poppy 1.0)](https://personalagentprotocol.org/docs/1.0/spec) discovery, letting personal AI agents find your site, APIs, and OAuth server. It serves `/.well-known/poppy.json` and optional [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) OAuth protected-resource metadata at `/.well-known/oauth-protected-resource`.
+
+Serving a static `poppy.json` from `express.static` breaks down when staging or preview hosts answer with your production domain, or when an SPA catch-all returns `200 text/html` on `/.well-known/oauth-protected-resource` where agents expect a JSON `404`. `express-poppy` checks the incoming `Host` header on each request and returns `404` JSON on unlisted hosts.
+
+Requires Node.js 18.17+ and Express `^4.18.0 || ^5.0.0`. Supports both ESM and CommonJS (`const { poppy } = require("express-poppy")`).
+
+## Install
+
 ```sh
 npm install express-poppy
 ```
 
-Publish [Personal Agent Protocol 1.0](https://personalagentprotocol.org/docs/1.0/spec) discovery from an Express 4 or 5 app. Add this at the application root **before sessions, cookies, authentication, static files and SPA fallbacks**:
+## Quick start
 
 ```ts
+import express from "express";
 import { poppy } from "express-poppy";
 
-app.use(poppy({ organization: { name: "Example", domain: "example.com" } }));
+const app = express();
+
+app.use(
+  poppy({
+    organization: { name: "Example", domain: "example.com" },
+  }),
+);
+
+app.listen(3000);
 ```
 
-**Already serving OAuth or MCP metadata?** The quickstart leaves `/.well-known/oauth-protected-resource` to your application. If you have no issuer and a catch-all route, add `manageOAuthRoute: true` to the options above so that path returns a JSON 404 instead of HTML.
-
-Check a local app listening on port 3000:
+Test locally by passing your configured `Host` header to `curl` (hitting `127.0.0.1:3000` or `localhost:3000` directly returns `404` because neither is in your allowed hosts):
 
 ```sh
-curl -i -H 'Host: example.com' http://127.0.0.1:3000/.well-known/poppy.json
+curl -H 'Host: example.com' http://127.0.0.1:3000/.well-known/poppy.json
 ```
-
-Replace the name and domain, deploy over HTTPS and open `https://example.com/.well-known/poppy.json`. You should see:
 
 ```json
 {
@@ -30,77 +43,170 @@ Replace the name and domain, deploy over HTTPS and open `https://example.com/.we
 }
 ```
 
-This offers signed-out browsing. It doesn't authenticate anyone, verify Sessions, set cookies or send telemetry. Only publish public information. Requires Node 18.17+ and Express `^4.18.0 || ^5.0.0`. CommonJS: `const { poppy } = require("express-poppy")`.
+`web: {}` advertises ordinary signed-out web browsing. If you want to open the URL in a browser locally, add `hosts: ["127.0.0.1:3000"]` during dev (Poppy requires a dotted domain or canonical IPv4 address, so `localhost` is rejected).
 
-## Routes and middleware order
-
-- GET and HEAD work at `/.well-known/poppy.json` and, when managed, `/.well-known/oauth-protected-resource`. Managed paths reject queries. Other paths call `next()`. If your MCP `mcpAuthMetadataRouter` or OAuth server owns metadata, keep its route before the SPA and set `manageOAuthRoute: false` when supplying `oauth`.
-- Put Helmet, CORS and compression before Poppy to include their headers. CORS answers OPTIONS itself unless you set `preflightContinue: true`. Other methods reaching Poppy on allowed hosts receive 405 with `Allow: GET, HEAD`. Use `app.get("*", ...)` on Express 4 or `app.get("/{*splat}", ...)` on Express 5 **after** Poppy.
-- Successes are public for five minutes and vary by Host. Mount before session middleware to keep cookies off cacheable responses. Compression handles GET encoding; HEAD has no body and omits the identity length when a client advertises compression. Keep both paths out of CDN rewrite and cache overrides. Purge cached successes if disabling discovery immediately.
-
-## Options
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `organization` | Required | Public `name`, `domain` and optional `logo_uri` |
-| `enabled` | `true` | When false, managed routes still return JSON 404 |
-| `hosts` | Organization domain | Exact allowed authorities, including non-default ports |
-| `oauth` | Omitted | Existing issuer and optional scopes, hints and sign-in policy |
-| `manageOAuthRoute` | True only with `oauth` | Publish protected resource metadata, or return 404 without an issuer |
-| `web` | `{}` | Signed-out browsing unless disabled or configured for browser join |
-| `apis`, `agent`, `tasks`, `extensions` | Omitted | Existing interfaces and capabilities |
-| `protocol_version`, `supported_versions` | `"1.0"`, omitted | Published version and links to other documents |
-
-## Hosts and deployments
-
-By default only the organization's domain is allowed. Use `hosts: ["example.com", "shop.example.com:8443"]` to **replace** that list. Each response identifies the exact serving host. Use dotted DNS names or canonical IPv4, no wildcard, scheme, path or default port. An incoming `:443` matches the default port. Preserve the public Host header at your proxy: forwarded host headers are ignored even with Express trust proxy enabled.
-
-For multiple brands, route each host to its own Express app or router before calling Poppy. Don’t chain middleware instances: the first one rejects unlisted hosts. Only list publicly reachable production URLs; syntactic validation permits private IPv4 addresses for local testing.
-
-Options are checked when you register the middleware. Invalid options throw a field-specific TypeError. Environment variables are read at registration, not per request:
-
-- `POPPY_ENABLED=false` disables both managed routes; `true` overrides `enabled: false`.
-- `POPPY_HOSTS='["shop.example.com"]'` replaces the allowlist with a JSON array.
-
-Restart after changes. Malformed overrides (including empty strings) warn at registration and disable discovery. Disabled discovery and unlisted hosts return JSON 404 on managed paths with `Cache-Control: no-store`. An empty configured `hosts` list is an error.
-
-## Existing APIs and sign-in
-
-Replace the earlier `app.use` call:
+## Advertising APIs and OAuth
 
 ```ts
 app.use(
   poppy({
-    organization: { name: "Example", domain: "example.com" },
+    organization: {
+      name: "Example",
+      domain: "example.com",
+      logo_uri: "https://example.com/logo.png",
+    },
     apis: [
-      { type: "openapi", url: "https://example.com/openapi.json", description: "Look up orders" },
+      {
+        type: "openapi",
+        url: "https://example.com/openapi.json",
+        description: "Look up orders",
+      },
+      {
+        type: "mcp",
+        url: "https://example.com/mcp",
+        description: "Search the catalog",
+      },
     ],
     oauth: {
       issuer: "https://auth.example.com",
       scopes_supported: ["orders:read"],
       scopes: { "orders:read": "Read your orders" },
-      scope_hints: { "orders:read": { changes: "none", personal_data: true } },
+      scope_hints: {
+        "orders:read": { changes: "none", personal_data: true },
+      },
     },
   }),
 );
 ```
 
-`oauth` publishes `auth` in Poppy and [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) metadata with the HTTPS resource origin and issuer. Scope descriptions and hints stay in `auth`; only a nonempty `scopes_supported` list goes into resource metadata. Use the exact issuer (no query, fragment or `:443`). Its authorization server metadata must list each resource origin, such as `https://example.com`, in `protected_resources`.
+With `oauth` configured, the two routes return:
 
-Use `none`, `reversible` or `irreversible` for `scope_hints.changes`, and a boolean for `personal_data`. Set `oauth.disabled: true` to retain issuer identity (managed metadata still returns 200) without offering sign-in, or `manageOAuthRoute: false` to leave the metadata path entirely to the app. Omit `scopes_supported` in either case. No token endpoint or sign-in flow is implemented here.
+```jsonc
+// GET /.well-known/oauth-protected-resource -> 200
+{
+  "resource": "https://example.com",
+  "authorization_servers": ["https://auth.example.com"],
+  "scopes_supported": ["orders:read"]
+}
 
-## Other declarations
+// GET /.well-known/poppy.json -> 200
+{
+  "protocol_version": "1.0",
+  "organization": {
+    "name": "Example",
+    "domain": "example.com",
+    "logo_uri": "https://example.com/logo.png"
+  },
+  "web": {},
+  // ...apis, plus:
+  "auth": {
+    "issuer": "https://auth.example.com",
+    "scopes": { "orders:read": "Read your orders" },
+    "scope_hints": {
+      "orders:read": { "changes": "none", "personal_data": true }
+    }
+  }
+}
+```
 
-Use the exported `PoppyOptions` type. These declarations describe services you already operate:
+`scopes_supported` is optional: omitting it (or passing `[]`) leaves that key out of `oauth-protected-resource` so agents read supported scopes from your OAuth issuer's own server metadata.
 
-- `organization.logo_uri`, OpenAPI and MCP URLs, and endpoints must be absolute HTTPS URLs without credentials or fragments.
-- `web.browser_session_endpoint` is the browser join base, without a query or trailing slash. If you also offer sign-in, support `poppy:browser-sign-in`. When that grants full account access, set `web.unscoped: true` and make full access explicit in the scope description and Direct or Device Sign-In consent. Set `web.disabled: true` only with an API or Company Agent and no join endpoint.
-- `agent.protocols` entries have a type, endpoint and description. A `poppy` entry may specify `access: "session"` or `"signed_in"`; the latter and Mediated Sign-In require an enabled issuer. `tasks.endpoint` points to your tasks service.
-- `extensions` maps standard or domain-prefixed names to versioned declarations, for example `{ "example.com/gift-wrap": [{ version: "1", endpoint: "https://example.com/gifts" }] }`. Standard names: `browser-control`, `disclosures`, `links`, `mediated-sign-in`, `operations`, `ucp`. Browser Control v1 and Operations v3 with an endpoint require browser join. Omit the Operations endpoint for API-only use. Only supply public JSON data.
-- `supported_versions` maps other protocol versions to HTTPS discovery documents on the same host. Use one effective serving host and separate paths for these documents.
+Setting `oauth.disabled: true` keeps `200` issuer discovery active on both endpoints and adds `auth.disabled: true` in `poppy.json` (useful when pausing agent sign-in while keeping your canonical issuer identity live). Passing a non-empty `scopes_supported` array when `oauth.disabled` is `true` or `manageOAuthRoute` is `false` throws a `TypeError` at startup.
 
-## Development
+## Middleware order and SPA catch-alls
 
-Use Node 24 and run `npm ci --ignore-scripts && npm run typecheck && npm test` in the standalone repository. The tests open ephemeral loopback servers. CI tests both Express majors, checks the packed tarball with publint and Are the Types Wrong, and installs that same tarball on Node 18.17, 19.8 and 24 before release. Configure npm trusted publishing for `release.yml` and the protected `npm` environment. Tags must match the package version; prereleases go to `next`, stable releases to `latest`.
+Mount `poppy()` at the root after `helmet()`, `cors()`, and `compression()`, and ahead of session middleware, auth gates, `express.static()`, and SPA catch-alls. Putting `poppy()` ahead of `express-session` prevents `Set-Cookie` from landing on cacheable `200` discovery responses (`Cache-Control: public, max-age=300`, `Vary: Host`).
 
-[MIT license](LICENSE)
+By default, `manageOAuthRoute` turns on automatically when `oauth` is provided and stays `false` when `oauth` is omitted, so existing OAuth or MCP routers (`mcpAuthMetadataRouter`) keep working untouched:
+
+- If your app has **no OAuth server** and mounts an HTML SPA catch-all (`app.get("*", ...)` on Express 4 or `app.get("/{*splat}", ...)` on Express 5), pass `manageOAuthRoute: true`. Poppy agents probe `/.well-known/oauth-protected-resource` during discovery and expect a JSON `404` when there is no issuer rather than a `200 text/html` page.
+- If you **configure `oauth`** here while another router in your app already serves `/.well-known/oauth-protected-resource`, pass `manageOAuthRoute: false` so `poppy()` only handles `/.well-known/poppy.json`.
+
+Managed routes answer exact `GET` and `HEAD` requests with no query string. Requests with a query string (such as `?v=1`) return `404` JSON with `Cache-Control: no-store`, and other HTTP methods on an allowed host return `405` with `Allow: GET, HEAD`. Leave `cors()` on its default `preflightContinue: false` so CORS `OPTIONS` preflights finish inside `cors()`.
+
+## Options
+
+`poppy(options)` validates your configuration at startup and throws a `TypeError` on malformed `https://` URLs, wildcards, or unknown fields:
+
+```ts
+type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
+
+export interface PoppyOptions {
+  organization: {
+    name: string;
+    domain: string;      // dotted DNS name or IPv4 without scheme or :443, e.g. "example.com" or "shop.example.com:8443"
+    logo_uri?: string;   // https:// URL
+  };
+  hosts?: readonly string[];      // replaces [organization.domain]; list organization.domain too to keep both
+  enabled?: boolean;              // default: true; false returns JSON 404 on managed paths
+  manageOAuthRoute?: boolean;     // default: Boolean(oauth)
+  web?: {
+    disabled?: boolean;                // API/agent-only; requires apis or agent and no browser_session_endpoint
+    unscoped?: boolean;                // browser sign-in grants full account access
+    browser_session_endpoint?: string; // https:// base URL without trailing slash, query, or fragment
+  };
+  apis?: readonly {
+    type: "openapi" | "mcp";
+    url: string;         // https:// URL
+    description: string;
+  }[];
+  oauth?: {
+    issuer: string;      // https:// issuer URL without query or fragment
+    disabled?: boolean;
+    scopes_supported?: readonly string[]; // emitted in /.well-known/oauth-protected-resource
+    scopes?: Record<string, string>;      // emitted under auth.scopes in /.well-known/poppy.json
+    scope_hints?: Record<string, {        // emitted under auth.scope_hints in /.well-known/poppy.json
+      changes: "none" | "reversible" | "irreversible";
+      personal_data: boolean;
+    }>;
+  };
+  agent?: {
+    protocols: readonly {
+      type: string;
+      endpoint: string;  // https:// URL
+      description: string;
+      access?: "session" | "signed_in";
+    }[];
+  };
+  tasks?: { endpoint: string }; // https:// URL
+  extensions?: Record<string, readonly {
+    version: string;
+    endpoint?: string;
+    [key: string]: Json | undefined;
+  }[]>;
+  // Maps older protocol versions to full https:// URLs on the same host, e.g. { "0.4": "https://example.com/poppy-0.4.json" }.
+  // Only valid when a single serving host is configured.
+  supported_versions?: Record<string, string>;
+}
+```
+
+## Multi-host setups, proxies, and environment overrides
+
+When one Express app serves multiple domains for the same company, list all of them in `hosts`, e.g. `["example.com", "shop.example.com:8443"]`. Each response sets `organization.domain` and the OAuth `resource` to whichever host matched. If a single server hosts distinct brands with different `organization.name` values, route by hostname to separate Express routers before calling `poppy()` rather than stacking two `poppy()` middlewares in sequence (the first instance returns `404` on hosts not in its own list).
+
+Preserve the incoming `Host` header at your reverse proxy; `X-Forwarded-Host` is ignored even when Express `trust proxy` is enabled.
+
+Two environment variables override `options.hosts` and `options.enabled` when `poppy()` is registered at startup:
+
+```sh
+export POPPY_HOSTS='["shop.example.com","www.example.com"]'
+
+# or disable discovery on a staging deployment:
+export POPPY_ENABLED=false
+```
+
+`POPPY_HOSTS` expects a JSON array of hostnames, and `POPPY_ENABLED` accepts `"true"` or `"false"`. Malformed values (or a `POPPY_HOSTS` override that conflicts with `supported_versions`) log a startup warning and disable discovery so managed paths return `404` JSON. If a CDN caches `200` responses in front of Express, include `Host` in the cache key and purge cached documents when disabling discovery.
+
+## Contributing
+
+Requires Node.js 24:
+
+```sh
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+```
+
+## License
+
+[MIT](LICENSE)
