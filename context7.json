@@ -1,0 +1,6 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "express-poppy",
+  "description": "Publish Personal Agent Protocol discovery and OAuth protected resource metadata with Express 4 and 5.",
+  "excludeFolders": ["tests", "scripts", "dist"]
+}
