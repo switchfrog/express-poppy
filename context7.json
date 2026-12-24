@@ -1,6 +1,12 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "express-poppy",
-  "description": "Publish Personal Agent Protocol discovery and OAuth protected resource metadata with Express 4 and 5.",
-  "excludeFolders": ["tests", "scripts", "dist"]
+  "description": "Express 4 and 5 middleware for Personal Agent Protocol (Poppy) discovery at /.well-known/poppy.json and OAuth protected resource metadata (RFC 9728)",
+  "excludeFolders": [".github", "tests", "dist", "node_modules", "scripts"],
+  "excludeFiles": ["RELEASE.md", "LICENSE", "tsconfig.json", "package-lock.json"],
+  "rules": [
+    "Mount app.use(poppy(options)) at the origin root before sessions, authentication and fallback routes.",
+    "Set organization.name and organization.domain. Use exact hosts without schemes or :443; hosts replaces the default allowlist.",
+    "If the app owns /.well-known/oauth-protected-resource, set manageOAuthRoute to false and keep its handler."
+  ]
 }

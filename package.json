@@ -1,14 +1,23 @@
 {
   "name": "express-poppy",
   "version": "0.1.0",
-  "description": "Personal Agent Protocol discovery and OAuth protected resource metadata for Express",
+  "description": "Express 4 and 5 middleware for Personal Agent Protocol (Poppy) discovery at /.well-known/poppy.json and OAuth protected resource metadata (RFC 9728)",
   "keywords": [
     "express",
     "middleware",
     "poppy",
     "personal-agent-protocol",
     "well-known",
-    "ai-agents"
+    "ai-agents",
+    "expressjs",
+    "express-middleware",
+    "nodejs",
+    "poppy.json",
+    "agent-discovery",
+    "oauth",
+    "rfc9728",
+    "mcp",
+    "openapi"
   ],
   "license": "MIT",
   "repository": {
@@ -28,21 +37,23 @@
   "files": [
     "dist"
   ],
-  "main": "./dist/cjs/index.js",
-  "types": "./dist/cjs/index.d.ts",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.mts",
   "exports": {
     ".": {
-      "require": {
-        "types": "./dist/cjs/index.d.ts",
-        "default": "./dist/cjs/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
       },
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "node scripts/build.ts",
+    "build": "tsdown src/index.ts --format esm,cjs --dts --clean",
     "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test tests/*.spec.ts"
@@ -59,6 +70,11 @@
     "cors": "2.8.6",
     "express": "5.3.0",
     "helmet": "9.0.0",
-    "typescript": "5.9.3"
-  }
+    "typescript": "7.1.2",
+    "tsdown": "0.23.11"
+  },
+  "dependencies": {
+    "poppy-core": "^0.1.0"
+  },
+  "module": "./dist/index.mjs"
 }

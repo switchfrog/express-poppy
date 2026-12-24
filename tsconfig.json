@@ -2,10 +2,15 @@
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
-    "paths": { "express-poppy": ["./src/index.ts"] },
+    "paths": {
+      "express-poppy": ["./src/index.ts"],
+      "poppy-core": ["../../packages/poppy-core/src/index.ts"]
+    },
     "strict": true,
     "exactOptionalPropertyTypes": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "tests", "scripts"]
 }
