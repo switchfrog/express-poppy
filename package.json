@@ -71,7 +71,7 @@
     "express": "5.3.0",
     "helmet": "9.0.0",
     "typescript": "7.1.2",
-    "tsdown": "0.23.11"
+    "tsdown": "0.23.12"
   },
   "dependencies": {
     "poppy-core": "^0.1.0"
